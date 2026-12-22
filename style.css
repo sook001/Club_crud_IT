@@ -80,6 +80,11 @@ body {
   border-radius: 999px; min-height: 40px; padding: 0 16px; font-weight: 600;
 }
 .chip.active { background: var(--red); border-color: var(--red); color: #fff; }
+.filter-label { font-size: .8rem; font-weight: 600; color: var(--grey-dark); margin: 10px 0 -6px 4px; }
+.chip .count { font-weight: 400; opacity: .75; }
+.chip-active { color: #1f7a3a; }
+.chip-inactive { color: var(--grey-dark); }
+.chip-active.active, .chip-inactive.active { color: #fff; }
 
 /* ----- ปุ่มเพิ่มสมาชิก: วงกลมขาวขอบเทาเหมือนโลโก้ ----- */
 .btn-accent { background: #fff; color: var(--red); border: 2px solid var(--grey); font-weight: 700; border-radius: 999px; }
@@ -182,3 +187,24 @@ body {
 .toast { border-radius: 14px; }
 .dropdown-menu { border: 0; border-radius: 14px; box-shadow: 0 8px 24px rgba(0, 0, 0, .18); }
 .dropdown-item { padding: 10px 16px; }
+
+/* ----- โหมดเลือกหลายคน ----- */
+.btn-select-mode {
+  margin-top: 12px; border: 1px dashed var(--grey); background: #fff; color: var(--grey-dark);
+  border-radius: 999px; min-height: 40px; padding: 0 16px; font-weight: 600;
+}
+.btn-select-mode.active { background: var(--ink); border: 1px solid var(--ink); color: #fff; }
+.select-col { width: 44px; }
+.form-check-input { width: 22px; height: 22px; cursor: pointer; }
+.form-check-input:checked { background-color: var(--red); border-color: var(--red); }
+.member-card .card-check { flex: none; margin: 0; }
+.member-card.selected { outline: 2px solid var(--red); background: #fff7f7; }
+tr.selected td { background: #fff3f3 !important; }
+/* แถบด้านล่างแสดงจำนวนที่เลือก */
+.bulk-bar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 1040;
+  background: #fff; box-shadow: 0 -6px 20px rgba(0, 0, 0, .12);
+  padding: 12px 0 calc(12px + env(safe-area-inset-bottom));
+}
+.bulk-bar .btn, .bulk-bar span { white-space: nowrap; }
+@media (max-width: 575.98px) { .bulk-bar .btn { padding: 0 14px; } .chip { padding: 0 13px; } }

@@ -66,12 +66,29 @@
         <option value="รองประธาน">รองประธาน</option>
         <option value="สมาชิก">สมาชิก</option>
       </select>
+      <div class="filter-label">ตำแหน่ง</div>
       <div class="chips" id="positionChips">
         <button class="chip active" data-value="">ทั้งหมด</button>
         <button class="chip" data-value="ประธาน">ประธาน</button>
         <button class="chip" data-value="รองประธาน">รองประธาน</button>
         <button class="chip" data-value="สมาชิก">สมาชิก</button>
       </div>
+
+      <!-- หมวดหมู่สถานะ: ใช้งาน / พ้นสภาพ (ตัวเลขในวงเล็บคือจำนวนคน) -->
+      <select id="statusFilter" class="d-none">
+        <option value="">ทุกสถานะ</option>
+        <option value="ใช้งาน">ใช้งาน</option>
+        <option value="พ้นสภาพ">พ้นสภาพ</option>
+      </select>
+      <div class="filter-label">สถานะ</div>
+      <div class="chips" id="statusChips">
+        <button class="chip active" data-value="">ทุกสถานะ <span class="count" data-count=""></span></button>
+        <button class="chip chip-active" data-value="ใช้งาน">● ใช้งาน <span class="count" data-count="ใช้งาน"></span></button>
+        <button class="chip chip-inactive" data-value="พ้นสภาพ">● พ้นสภาพ <span class="count" data-count="พ้นสภาพ"></span></button>
+      </div>
+
+      <!-- ปุ่มเปิดโหมดเลือกหลายคน เพื่อลบพร้อมกัน -->
+      <button class="btn-select-mode" id="btnSelectMode"><i class="bi bi-check2-square me-1"></i>เลือกหลายคน</button>
     </div>
 
     <!-- ===== ตารางรายชื่อ (จอใหญ่) ===== -->
@@ -80,6 +97,7 @@
         <table class="table">
           <thead>
             <tr>
+              <th class="select-col d-none"><input type="checkbox" class="form-check-input" id="selectAllTable" aria-label="เลือกทั้งหมด"></th>
               <th>#</th>
               <th>รหัสนักศึกษา</th>
               <th>ชื่อ-นามสกุล</th>
@@ -198,6 +216,7 @@
           </div>
           <h5 class="fw-bold">ยืนยันการลบ</h5>
           <p class="mb-1">ต้องการลบ <strong id="deleteName"></strong> ใช่หรือไม่?</p>
+          <div class="small text-muted mb-1" id="deleteList"></div>
           <div class="text-muted small">การลบไม่สามารถย้อนกลับได้</div>
         </div>
         <div class="d-flex gap-2 px-3 pb-3">
@@ -205,6 +224,16 @@
           <button type="button" class="btn btn-danger rounded-pill flex-fill" id="btnConfirmDelete">ลบ</button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- ===== แถบด้านล่างตอนเลือกหลายคน ===== -->
+  <div class="bulk-bar d-none" id="bulkBar">
+    <div class="container d-flex align-items-center gap-2">
+      <button class="btn btn-light-round" id="btnSelectAll" aria-label="เลือกทั้งหมด"><i class="bi bi-check2-all"></i><span class="d-none d-sm-inline ms-1" id="selectAllLabel">เลือกทั้งหมด</span></button>
+      <span class="flex-fill fw-semibold" id="selectedText">เลือกแล้ว 0 คน</span>
+      <button class="btn btn-light-round" id="btnCancelSelect" aria-label="ยกเลิก"><i class="bi bi-x-lg"></i><span class="d-none d-sm-inline ms-1">ยกเลิก</span></button>
+      <button class="btn btn-danger rounded-pill" id="btnBulkDelete" disabled><i class="bi bi-trash me-1"></i>ลบ</button>
     </div>
   </div>
 

@@ -7,12 +7,15 @@
 
 // ----- ตั้งค่า: วาง URL ของ Web App จาก Google Apps Script ตรงนี้ -----
 // ตัวอย่าง: 'https://script.google.com/macros/s/AKfycb.../exec'
-const API_URL = 'https://script.google.com/macros/s/AKfycbxK2YiY32lhZgQZDy9AcLjmQYV2dIolnK43ts0hazAi5P6VrePDq5ix1RcOGkuAdVd9kA/exec';
+const API_URL = '';
 
 const STORAGE_KEY = 'itRepairClubMembers'; // ชื่อคีย์ใน localStorage (ใช้เป็นข้อมูลสำรองด้วย)
 const isOnline = () => API_URL.trim() !== '';
 let members = [];                    // ข้อมูลสมาชิกทั้งหมด
-let deleteTargetId = null;           // id ของสมาชิกที่กำลังจะลบ
+let deleteTargetIds = [];            // id ของสมาชิกที่กำลังจะลบ (คนเดียวหรือหลายคน)
+let selectMode = false;              // อยู่ในโหมดเลือกหลายคนหรือไม่
+const selectedIds = new Set();       // id ที่ถูกเลือกไว้
+let visibleMembers = [];             // รายชื่อที่แสดงอยู่ตอนนี้ (หลังค้นหา/กรอง)
 
 // ----- อ้างอิง Modal ของ Bootstrap -----
 const memberModal = new bootstrap.Modal(document.getElementById('memberModal'));
@@ -209,6 +212,30 @@ async function deleteMember(id) {
   return true;
 }
 
+// ลบสมาชิกหลายคนพร้อมกัน (คืนค่า true ถ้าสำเร็จ)
+async function deleteMembers(ids) {
+  try {
+    if (isOnline()) {
+      try {
+        await callApi('deleteMany', { ids });
+      } catch (e) {
+        // ถ้า Code.gs บนเซิร์ฟเวอร์ยังเป็นเวอร์ชันเก่า (ไม่มี deleteMany) ให้ลบทีละคนแทน
+        if (!String(e.message).includes('ไม่รู้จัก action')) throw e;
+        for (const id of ids) await callApi('delete', { id });
+      }
+    }
+  } catch (e) {
+    showToast('ลบไม่สำเร็จ: ' + e.message, 'danger');
+    return false;
+  }
+  const removeSet = new Set(ids);
+  members = members.filter(m => !removeSet.has(m.id));
+  saveData();
+  exitSelectMode();
+  showToast(`ลบสมาชิก ${ids.length} คน สำเร็จ`, 'success');
+  return true;
+}
+
 // ล็อกปุ่มระหว่างรอเซิร์ฟเวอร์ แสดงวงกลมหมุน
 function setBusy(button, busy) {
   if (busy) {
@@ -268,20 +295,27 @@ function actionButtons(id) {
 
 // วาดตาราง (จอใหญ่) และการ์ด (มือถือ) จากข้อมูลที่ส่งเข้ามา
 function renderTable(data) {
+  visibleMembers = data;
   const tbody = document.getElementById('memberTableBody');
   const cards = document.getElementById('memberCards');
   document.getElementById('countText').textContent = `แสดง ${data.length} จาก ${members.length} คน`;
 
   if (data.length === 0) {
     const empty = '<div class="empty"><i class="bi bi-person-x d-block mb-2"></i>ไม่พบข้อมูลสมาชิก</div>';
-    tbody.innerHTML = `<tr><td colspan="7">${empty}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="8">${empty}</td></tr>`;
     cards.innerHTML = empty;
     return;
   }
 
   // ตาราง
+  // ช่องติ๊กเลือก (แสดงเฉพาะโหมดเลือกหลายคน)
+  const check = (m, cls = '') => selectMode
+    ? `<input type="checkbox" class="form-check-input ${cls}" data-select="${escapeHtml(m.id)}" ${selectedIds.has(m.id) ? 'checked' : ''} aria-label="เลือก ${escapeHtml(m.fullName)}">`
+    : '';
+
   tbody.innerHTML = data.map((m, i) => `
-    <tr>
+    <tr class="${selectedIds.has(m.id) ? 'selected' : ''}">
+      ${selectMode ? `<td>${check(m)}</td>` : ''}
       <td>${i + 1}</td>
       <td>${escapeHtml(m.studentId)}</td>
       <td class="fw-semibold">${escapeHtml(m.fullName)}</td>
@@ -294,35 +328,97 @@ function renderTable(data) {
 
   // การ์ด (กดที่การ์ดเพื่อดูรายละเอียด)
   cards.innerHTML = data.map(m => `
-    <div class="member-card" data-action="view" data-id="${escapeHtml(m.id)}" role="button">
+    <div class="member-card ${selectedIds.has(m.id) ? 'selected' : ''}" data-action="${selectMode ? 'toggle' : 'view'}" data-id="${escapeHtml(m.id)}" role="button">
+      ${check(m, 'card-check')}
       <div class="avatar">${initial(m.fullName)}</div>
       <div class="info">
         <div class="name">${escapeHtml(m.fullName)}</div>
         <div class="sub">${escapeHtml(m.studentId)} · ${escapeHtml(m.faculty)}</div>
         <div class="mt-1">${positionBadge(m.position)} ${statusBadge(m.status)}</div>
       </div>
-      <div class="actions">
+      <div class="actions ${selectMode ? 'd-none' : ''}">
         <button class="btn-icon btn-edit" data-action="edit" data-id="${escapeHtml(m.id)}" aria-label="แก้ไข"><i class="bi bi-pencil"></i></button>
         <button class="btn-icon btn-del" data-action="delete" data-id="${escapeHtml(m.id)}" aria-label="ลบ"><i class="bi bi-trash"></i></button>
       </div>
     </div>
   `).join('');
+  updateSelectionUI();
+}
+
+// ===================================================
+// โหมดเลือกหลายคน
+// ===================================================
+
+// เปิดโหมดเลือก
+function enterSelectMode() {
+  selectMode = true;
+  selectedIds.clear();
+  applyFilter();
+}
+
+// ปิดโหมดเลือก และล้างที่เลือกไว้
+function exitSelectMode() {
+  selectMode = false;
+  selectedIds.clear();
+  applyFilter();
+}
+
+// เลือก/ยกเลิกเลือกสมาชิก 1 คน
+function toggleSelect(id) {
+  if (selectedIds.has(id)) selectedIds.delete(id);
+  else selectedIds.add(id);
+  renderTable(visibleMembers);
+}
+
+// เลือกทั้งหมดที่แสดงอยู่ (ถ้าเลือกครบแล้วจะยกเลิกทั้งหมด)
+function toggleSelectAll() {
+  const allSelected = visibleMembers.length > 0 && visibleMembers.every(m => selectedIds.has(m.id));
+  visibleMembers.forEach(m => allSelected ? selectedIds.delete(m.id) : selectedIds.add(m.id));
+  renderTable(visibleMembers);
+}
+
+// อัปเดตปุ่ม แถบด้านล่าง และหัวตารางตามสถานะการเลือก
+function updateSelectionUI() {
+  const n = selectedIds.size;
+  const allSelected = visibleMembers.length > 0 && visibleMembers.every(m => selectedIds.has(m.id));
+  document.getElementById('bulkBar').classList.toggle('d-none', !selectMode);
+  document.getElementById('btnAddFab').classList.toggle('invisible', selectMode);
+  document.querySelector('th.select-col').classList.toggle('d-none', !selectMode);
+  document.getElementById('btnSelectMode').classList.toggle('active', selectMode);
+  document.getElementById('selectedText').textContent = `เลือกแล้ว ${n} คน`;
+  document.getElementById('btnBulkDelete').disabled = n === 0;
+  document.getElementById('btnBulkDelete').innerHTML = `<i class="bi bi-trash me-1"></i>ลบ ${n || ''}`.trim();
+  document.getElementById('selectAllLabel').textContent = allSelected ? 'ไม่เลือกเลย' : 'เลือกทั้งหมด';
+  document.getElementById('btnSelectAll').setAttribute('aria-label', allSelected ? 'ไม่เลือกเลย' : 'เลือกทั้งหมด');
+  document.getElementById('selectAllTable').checked = allSelected;
 }
 
 // กรองข้อมูลตามคำค้นหาและตำแหน่ง แล้ววาดตารางใหม่
 function applyFilter() {
   const keyword = document.getElementById('searchInput').value.trim().toLowerCase();
   const position = document.getElementById('positionFilter').value;
+  const status = document.getElementById('statusFilter').value;
 
   const result = members.filter(m => {
     const matchKeyword = !keyword ||
       (m.fullName || '').toLowerCase().includes(keyword) ||
       (m.studentId || '').toLowerCase().includes(keyword);
     const matchPosition = !position || m.position === position;
-    return matchKeyword && matchPosition;
+    const matchStatus = !status || m.status === status;
+    return matchKeyword && matchPosition && matchStatus;
   });
 
+  updateStatusCounts();
   renderTable(result);
+}
+
+// แสดงจำนวนคนในแต่ละสถานะบนปุ่มหมวดหมู่ เช่น ใช้งาน (18)
+function updateStatusCounts() {
+  document.querySelectorAll('#statusChips .count').forEach(el => {
+    const value = el.dataset.count;
+    const n = value ? members.filter(m => m.status === value).length : members.length;
+    el.textContent = `(${n})`;
+  });
 }
 
 // แสดงข้อความแจ้งเตือนมุมขวาบน (type: success | danger | warning)
@@ -386,8 +482,20 @@ function openView(member) {
 
 // เปิดหน้าต่างยืนยันการลบ
 function openDelete(member) {
-  deleteTargetId = member.id;
+  deleteTargetIds = [member.id];
   document.getElementById('deleteName').textContent = member.fullName;
+  document.getElementById('deleteList').textContent = '';
+  deleteModal.show();
+}
+
+// เปิดหน้าต่างยืนยันการลบหลายคน (แสดงรายชื่อให้ตรวจก่อน)
+function openBulkDelete() {
+  const list = members.filter(m => selectedIds.has(m.id));
+  if (list.length === 0) return;
+  deleteTargetIds = list.map(m => m.id);
+  document.getElementById('deleteName').textContent = `สมาชิก ${list.length} คน`;
+  const names = list.slice(0, 5).map(m => m.fullName).join(', ');
+  document.getElementById('deleteList').textContent = list.length > 5 ? `${names} และอีก ${list.length - 5} คน` : names;
   deleteModal.show();
 }
 
@@ -462,10 +570,14 @@ document.getElementById('btnAddFab').addEventListener('click', () => openForm())
 
 // ปุ่ม ดู / แก้ไข / ลบ ในตารางและการ์ด
 function handleAction(e) {
+  // ติ๊กช่องเลือก
+  const box = e.target.closest('[data-select]');
+  if (box) { toggleSelect(box.dataset.select); return; }
   const btn = e.target.closest('[data-action]');
   if (!btn) return;
   const member = members.find(m => m.id === btn.dataset.id);
   if (!member) return;
+  if (btn.dataset.action === 'toggle') { toggleSelect(member.id); return; }
   if (btn.dataset.action === 'view') openView(member);
   if (btn.dataset.action === 'edit') openForm(member);
   if (btn.dataset.action === 'delete') openDelete(member);
@@ -479,6 +591,15 @@ document.getElementById('positionChips').addEventListener('click', (e) => {
   if (!chip) return;
   document.querySelectorAll('#positionChips .chip').forEach(c => c.classList.toggle('active', c === chip));
   document.getElementById('positionFilter').value = chip.dataset.value;
+  applyFilter();
+});
+
+// ชิปหมวดหมู่สถานะ: ใช้งาน / พ้นสภาพ
+document.getElementById('statusChips').addEventListener('click', (e) => {
+  const chip = e.target.closest('.chip');
+  if (!chip) return;
+  document.querySelectorAll('#statusChips .chip').forEach(c => c.classList.toggle('active', c === chip));
+  document.getElementById('statusFilter').value = chip.dataset.value;
   applyFilter();
 });
 
@@ -507,12 +628,16 @@ document.getElementById('memberForm').addEventListener('submit', async (e) => {
 // ยืนยันการลบ
 document.getElementById('btnConfirmDelete').addEventListener('click', async (e) => {
   const btn = e.currentTarget;
-  if (deleteTargetId) {
+  if (deleteTargetIds.length === 1 && !selectMode) {
     setBusy(btn, true);
-    await deleteMember(deleteTargetId);
+    await deleteMember(deleteTargetIds[0]);
+    setBusy(btn, false);
+  } else if (deleteTargetIds.length > 0) {
+    setBusy(btn, true);
+    await deleteMembers(deleteTargetIds);
     setBusy(btn, false);
   }
-  deleteTargetId = null;
+  deleteTargetIds = [];
   deleteModal.hide();
 });
 
@@ -522,6 +647,13 @@ document.getElementById('importFile').addEventListener('change', (e) => {
   if (file) importJSON(file);
   e.target.value = ''; // ล้างค่า เพื่อให้เลือกไฟล์เดิมซ้ำได้
 });
+
+// ปุ่มโหมดเลือกหลายคน
+document.getElementById('btnSelectMode').addEventListener('click', () => selectMode ? exitSelectMode() : enterSelectMode());
+document.getElementById('btnCancelSelect').addEventListener('click', exitSelectMode);
+document.getElementById('btnSelectAll').addEventListener('click', toggleSelectAll);
+document.getElementById('selectAllTable').addEventListener('click', (e) => { e.preventDefault(); toggleSelectAll(); });
+document.getElementById('btnBulkDelete').addEventListener('click', openBulkDelete);
 
 // ปุ่ม Export
 document.getElementById('btnExport').addEventListener('click', exportJSON);

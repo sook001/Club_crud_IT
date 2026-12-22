@@ -44,6 +44,7 @@ function handleRequest_(action, body) {
       case 'create':     return jsonOutput_(createMember_(body.data));
       case 'update':     return jsonOutput_(updateMember_(body.id, body.data));
       case 'delete':     return jsonOutput_(deleteMember_(body.id));
+      case 'deleteMany': return jsonOutput_(deleteMany_(body.ids));
       case 'replaceAll': return jsonOutput_(replaceAll_(body.data));
       default:           return jsonOutput_({ ok: false, error: 'ไม่รู้จัก action: ' + action });
     }
@@ -143,6 +144,15 @@ function deleteMember_(id) {
   if (row === -1) return { ok: false, error: 'ไม่พบสมาชิกที่ต้องการลบ' };
   getSheet_().deleteRow(row);
   return { ok: true, id: String(id) };
+}
+
+// ลบหลายคนพร้อมกัน: ids เป็น array ของ id
+function deleteMany_(ids) {
+  if (!Array.isArray(ids) || ids.length === 0) return { ok: false, error: 'ไม่ได้เลือกสมาชิกที่จะลบ' };
+  const rows = ids.map(id => findRow_(id)).filter(r => r !== -1);
+  // ลบจากแถวล่างขึ้นบน เพื่อไม่ให้เลขแถวเลื่อนผิด
+  rows.sort((a, b) => b - a).forEach(r => getSheet_().deleteRow(r));
+  return { ok: true, deleted: rows.length };
 }
 
 // นำเข้าทั้งหมด (ใช้ตอน Import JSON): ล้างข้อมูลเดิมแล้วเขียนใหม่
