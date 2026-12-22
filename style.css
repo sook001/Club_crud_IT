@@ -50,6 +50,7 @@ body {
 }
 .app-bar h1 { font-size: 1.35rem; font-weight: 700; margin: 0; }
 .app-bar small { opacity: .85; }
+.app-bar .conn { display: block; font-size: .78rem; }
 .logo { width: 52px; height: 52px; border-radius: 50%; border: 3px solid var(--grey); background: #fff; flex: none; }
 .btn-glass {
   background: rgba(255, 255, 255, .15); color: #fff; border: 0;

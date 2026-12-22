@@ -1,10 +1,16 @@
 // ===================================================
 // ระบบจัดการรายชื่อสมาชิกชมรมซ่อมคอม IT (CRUD)
-// ข้อมูลตั้งต้นโหลดจาก members.json แล้วเก็บต่อใน localStorage
-// (เว็บเบราว์เซอร์เขียนไฟล์ลงเครื่องเองไม่ได้ จึงใช้ Export เพื่อดาวน์โหลด members.json ล่าสุด)
+// มี 2 โหมด
+//  1) ออนไลน์ : ใส่ API_URL แล้วข้อมูลจะอ่าน/เขียนที่ Google Sheets (รับส่งเป็น JSON)
+//  2) ออฟไลน์ : API_URL ว่าง จะโหลดจาก members.json แล้วเก็บใน localStorage เหมือนเดิม
 // ===================================================
 
-const STORAGE_KEY = 'itRepairClubMembers'; // ชื่อคีย์ใน localStorage
+// ----- ตั้งค่า: วาง URL ของ Web App จาก Google Apps Script ตรงนี้ -----
+// ตัวอย่าง: 'https://script.google.com/macros/s/AKfycb.../exec'
+const API_URL = '';
+
+const STORAGE_KEY = 'itRepairClubMembers'; // ชื่อคีย์ใน localStorage (ใช้เป็นข้อมูลสำรองด้วย)
+const isOnline = () => API_URL.trim() !== '';
 let members = [];                    // ข้อมูลสมาชิกทั้งหมด
 let deleteTargetId = null;           // id ของสมาชิกที่กำลังจะลบ
 
@@ -17,8 +23,59 @@ const deleteModal = new bootstrap.Modal(document.getElementById('deleteModal'));
 // โหลด / บันทึกข้อมูล
 // ===================================================
 
-// โหลดข้อมูล: ใช้ localStorage ก่อน ถ้าไม่มีให้อ่านจาก members.json
+// ===================================================
+// เชื่อมต่อ Google Sheets (API แบบ JSON)
+// ===================================================
+
+// ส่งคำขอไปที่ Apps Script แล้วรับผลเป็น JSON
+// GET ใช้อ่านข้อมูล / POST ใช้เพิ่ม แก้ไข ลบ
+// (POST ส่งเป็น text/plain เพื่อไม่ให้เบราว์เซอร์ติดเรื่อง CORS กับ Apps Script)
+async function callApi(action, payload = {}) {
+  let res;
+  if (action === 'list') {
+    res = await fetch(API_URL + '?action=list');
+  } else {
+    res = await fetch(API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action, ...payload })
+    });
+  }
+  if (!res.ok) throw new Error('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ (HTTP ' + res.status + ')');
+  const json = await res.json();
+  if (!json.ok) throw new Error(json.error || 'เกิดข้อผิดพลาดจากเซิร์ฟเวอร์');
+  return json;
+}
+
+// แสดงสถานะการเชื่อมต่อใต้ชื่อชมรม
+function setConnection(text) {
+  document.getElementById('connText').textContent = text;
+}
+
+// ===================================================
+// โหลด / บันทึกข้อมูล
+// ===================================================
+
+// โหลดข้อมูล
+// - โหมดออนไลน์: อ่านจาก Google Sheets ถ้าล้มเหลวใช้ข้อมูลสำรองใน localStorage
+// - โหมดออฟไลน์: ใช้ localStorage ก่อน ถ้าไม่มีให้อ่านจาก members.json
 async function loadData() {
+  if (isOnline()) {
+    setConnection('กำลังโหลดจาก Google Sheets...');
+    try {
+      const json = await callApi('list');
+      members = json.data.map(m => ({ ...m, id: String(m.id) }));
+      saveData();
+      setConnection('ออนไลน์ · Google Sheets');
+      return;
+    } catch (e) {
+      showToast('โหลดจาก Google Sheets ไม่สำเร็จ: ' + e.message, 'danger');
+      setConnection('เชื่อมต่อไม่ได้ · แสดงข้อมูลสำรอง (แก้ไขไม่ได้)');
+      try { members = JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; } catch (err) { members = []; }
+      return;
+    }
+  }
+  setConnection('ออฟไลน์ · เก็บในเครื่อง');
   let saved = null;
   try { saved = localStorage.getItem(STORAGE_KEY); } catch (e) {}
   if (saved) {
@@ -42,7 +99,7 @@ async function loadData() {
   }
 }
 
-// บันทึกข้อมูลลง localStorage
+// บันทึกข้อมูลลง localStorage (โหมดออนไลน์ใช้เป็นสำเนาสำรอง)
 function saveData() {
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(members)); } catch (e) {}
 }
@@ -96,39 +153,72 @@ function validateForm(excludeId) {
 // Create / Update / Delete
 // ===================================================
 
-// เพิ่มสมาชิกใหม่
-function addMember(data) {
-  const member = { id: String(Date.now()), ...data };
+// เพิ่มสมาชิกใหม่ (คืนค่า true ถ้าสำเร็จ)
+async function addMember(data) {
+  let member = { id: String(Date.now()), ...data };
+  try {
+    if (isOnline()) member = (await callApi('create', { data: member })).data;
+  } catch (e) {
+    showToast('เพิ่มสมาชิกไม่สำเร็จ: ' + e.message, 'danger');
+    return false;
+  }
   members.push(member);
   saveData();
   applyFilter();
   showToast('เพิ่มสมาชิก "' + member.fullName + '" สำเร็จ', 'success');
+  return true;
 }
 
-// แก้ไขสมาชิกตาม id
-function updateMember(id, data) {
+// แก้ไขสมาชิกตาม id (คืนค่า true ถ้าสำเร็จ)
+async function updateMember(id, data) {
   const index = members.findIndex(m => m.id === id);
   if (index === -1) {
     showToast('ไม่พบสมาชิกที่ต้องการแก้ไข', 'danger');
-    return;
+    return false;
+  }
+  try {
+    if (isOnline()) await callApi('update', { id, data });
+  } catch (e) {
+    showToast('แก้ไขไม่สำเร็จ: ' + e.message, 'danger');
+    return false;
   }
   members[index] = { id, ...data };
   saveData();
   applyFilter();
   showToast('บันทึกการแก้ไข "' + data.fullName + '" สำเร็จ', 'success');
+  return true;
 }
 
-// ลบสมาชิกตาม id
-function deleteMember(id) {
+// ลบสมาชิกตาม id (คืนค่า true ถ้าสำเร็จ)
+async function deleteMember(id) {
   const member = members.find(m => m.id === id);
   if (!member) {
     showToast('ไม่พบสมาชิกที่ต้องการลบ', 'danger');
-    return;
+    return false;
+  }
+  try {
+    if (isOnline()) await callApi('delete', { id });
+  } catch (e) {
+    showToast('ลบไม่สำเร็จ: ' + e.message, 'danger');
+    return false;
   }
   members = members.filter(m => m.id !== id);
   saveData();
   applyFilter();
   showToast('ลบสมาชิก "' + member.fullName + '" สำเร็จ', 'success');
+  return true;
+}
+
+// ล็อกปุ่มระหว่างรอเซิร์ฟเวอร์ แสดงวงกลมหมุน
+function setBusy(button, busy) {
+  if (busy) {
+    button.dataset.label = button.innerHTML;
+    button.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>กรุณารอ...';
+    button.disabled = true;
+  } else {
+    button.innerHTML = button.dataset.label || button.innerHTML;
+    button.disabled = false;
+  }
 }
 
 // ===================================================
@@ -322,14 +412,17 @@ function isValidMemberList(data) {
 // Import: อ่านไฟล์ด้วย FileReader แล้ว JSON.parse
 function importJSON(file) {
   const reader = new FileReader();
-  reader.onload = (e) => {
+  reader.onload = async (e) => {
     try {
       const data = JSON.parse(e.target.result);
       if (!isValidMemberList(data)) {
         throw new Error('รูปแบบข้อมูลไม่ถูกต้อง หรือมีรหัสนักศึกษาซ้ำ');
       }
       // ถ้าไม่มี id ให้สร้างให้
-      members = data.map((m, i) => ({ ...m, id: m.id ? String(m.id) : String(Date.now() + i) }));
+      let list = data.map((m, i) => ({ ...m, id: m.id ? String(m.id) : String(Date.now() + i) }));
+      // โหมดออนไลน์: เขียนทับข้อมูลทั้งหมดใน Google Sheets
+      if (isOnline()) list = (await callApi('replaceAll', { data: list })).data;
+      members = list;
       saveData();
       applyFilter();
       showToast(`Import สำเร็จ ${members.length} รายการ`, 'success');
@@ -395,7 +488,7 @@ document.getElementById('studentId').addEventListener('input', (e) => {
 });
 
 // บันทึกฟอร์ม (เพิ่ม หรือ แก้ไข)
-document.getElementById('memberForm').addEventListener('submit', (e) => {
+document.getElementById('memberForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const id = document.getElementById('memberId').value || null;
   if (!validateForm(id)) {
@@ -404,14 +497,21 @@ document.getElementById('memberForm').addEventListener('submit', (e) => {
     return;
   }
   const data = getFormData();
-  if (id) updateMember(id, data);
-  else addMember(data);
-  memberModal.hide();
+  const btn = e.target.querySelector('button[type=submit]');
+  setBusy(btn, true);
+  const ok = id ? await updateMember(id, data) : await addMember(data);
+  setBusy(btn, false);
+  if (ok) memberModal.hide(); // ถ้าไม่สำเร็จ ให้ฟอร์มเปิดค้างไว้แก้ไขต่อได้
 });
 
 // ยืนยันการลบ
-document.getElementById('btnConfirmDelete').addEventListener('click', () => {
-  if (deleteTargetId) deleteMember(deleteTargetId);
+document.getElementById('btnConfirmDelete').addEventListener('click', async (e) => {
+  const btn = e.currentTarget;
+  if (deleteTargetId) {
+    setBusy(btn, true);
+    await deleteMember(deleteTargetId);
+    setBusy(btn, false);
+  }
   deleteTargetId = null;
   deleteModal.hide();
 });
