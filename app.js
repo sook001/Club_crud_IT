@@ -7,7 +7,7 @@
 
 // ----- ตั้งค่า: วาง URL ของ Web App จาก Google Apps Script ตรงนี้ -----
 // ตัวอย่าง: 'https://script.google.com/macros/s/AKfycb.../exec'
-const API_URL = '';
+const API_URL = 'https://script.google.com/macros/s/AKfycbxK2YiY32lhZgQZDy9AcLjmQYV2dIolnK43ts0hazAi5P6VrePDq5ix1RcOGkuAdVd9kA/exec';
 
 const STORAGE_KEY = 'itRepairClubMembers'; // ชื่อคีย์ใน localStorage (ใช้เป็นข้อมูลสำรองด้วย)
 const isOnline = () => API_URL.trim() !== '';
